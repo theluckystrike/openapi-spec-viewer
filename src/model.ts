@@ -25,7 +25,7 @@ export function resolve(root: Obj, value: unknown): Reference {
 		refs.push(ref);
 		let target: unknown = root;
 		try {
-			for (const token of (ref === '#' ? [] : decodeURIComponent(ref.slice(2)).split('/'))) {
+			for (const token of (ref === '#' ? [] : ref.slice(2).split('/').map((part) => decodeURIComponent(part)))) {
 				if (/~(?:[^01]|$)/.test(token)) throw new Error('Invalid escape');
 				const key = token.replace(/~1/g, '/').replace(/~0/g, '~');
 				if (target === null || typeof target !== 'object' || !Object.prototype.hasOwnProperty.call(target, key)) throw new Error('Missing target');
@@ -40,7 +40,10 @@ export function resolve(root: Obj, value: unknown): Reference {
 export function schemaType(value: unknown): string {
 	const s = object(value);
 	if (typeof s.$ref === 'string') return s.$ref;
-	if (Array.isArray(s.type)) return s.type.filter((v): v is string => typeof v === 'string').join(' | ');
+	if (Array.isArray(s.type)) {
+		const types = s.type.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).map((v) => v.trim());
+		if (types.length) return types.join(' | ');
+	}
 	return text(s.type) || (s.properties ? 'object' : s.items ? 'array' : 'unspecified');
 }
 export function schemaDetails(root: Obj, value: unknown): { title: string; error: string; type: string; properties: { name: string; type: string; required: boolean; schema: unknown }[] } {
@@ -54,7 +57,7 @@ export function schemaDetails(root: Obj, value: unknown): { title: string; error
 export interface Spec { root: Obj; title: string; version: string; endpoints: Endpoint[]; warnings: string[] }
 export function parseSpec(source: string, extension = 'json'): Spec {
 	if (new TextEncoder().encode(source).length > MAX_BYTES) throw new Error('File exceeds the 5 MiB limit.');
-	source = source.replace(/^\uFEFF/, '');
+	source = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 	let parsed: unknown;
 	try { parsed = extension.toLowerCase() === 'json' ? JSON.parse(source) as unknown : parseYaml(source) as unknown; }
 	catch { throw new Error('Parse error. Check the JSON or YAML syntax.'); }
@@ -69,9 +72,12 @@ export function parseSpec(source: string, extension = 'json'): Spec {
 		if (pathRef.error) { warnings.push(pathRef.error); continue; }
 		for (const method of METHODS) {
 			if (!Object.prototype.hasOwnProperty.call(pathRef.value, method)) continue;
-			const op = object(pathRef.value[method]);
+			const rawOp = pathRef.value[method];
+			if (rawOp === null || typeof rawOp !== 'object' || Array.isArray(rawOp)) continue;
+			const op = rawOp as Obj;
+			const tags = Array.isArray(op.tags) ? [...new Set(op.tags.filter((v): v is string => typeof v === 'string').map((v) => v.trim()).filter(Boolean))] : [];
 			const e: Endpoint = { id: `${method.toUpperCase()} ${path}`, method: method.toUpperCase(), path,
-				tags: Array.isArray(op.tags) ? op.tags.filter((v): v is string => typeof v === 'string' && v.length > 0) : [],
+				tags,
 				summary: text(op.summary), description: text(op.description), parameters: [], requestTypes: [], responses: [], schemas: [], warnings: [] };
 			if (!e.tags.length) e.tags.push('Untagged');
 			const paramSchemas: unknown[] = [];
@@ -106,7 +112,7 @@ export function parseSpec(source: string, extension = 'json'): Spec {
 	}
 	return { root, title: text(object(root.info).title) || 'Local API reference', version, endpoints, warnings };
 }
-export function safeText(s: string): string { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/([\\`*_[\]{}()#+.!|~$%=^-])/g, '\\$1'); }
+export function safeText(s: string): string { return s.replace(/\r\n?/g, '\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/([\\`*_[\]{}()#+.!|~$%=^-])/g, '\\$1'); }
 export function endpointMarkdown(e: Endpoint, source: string): string {
 	return [`# ${safeText(e.id)}`, '', `Source: ${safeText(source)}`, '', safeText(e.summary), '', safeText(e.description), '', '## Parameters', '',
 		...e.parameters.map((p) => `- ${safeText(p.name)} (${safeText(p.location)}, ${safeText(p.type)}, ${p.required ? 'required' : 'optional'})`), '',

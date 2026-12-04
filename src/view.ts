@@ -13,6 +13,7 @@ export class ReferenceView extends ItemView {
 	selected = '';
 	tag = '';
 	private generation = 0;
+	private closed = false;
 	constructor(leaf: WorkspaceLeaf, readonly owner: LocalApiPlugin) { super(leaf); }
 	getViewType(): string { return VIEW_TYPE; }
 	getDisplayText(): string { return 'Local API reference'; }
@@ -20,8 +21,8 @@ export class ReferenceView extends ItemView {
 	async setState(state: unknown, result: ViewStateResult): Promise<void> {
 		this.path = text(object(state).path); await this.reload(); await super.setState(state, result);
 	}
-	onOpen(): Promise<void> { this.owner.views.add(this); this.render(); return Promise.resolve(); }
-	onClose(): Promise<void> { this.generation++; this.owner.views.delete(this); return Promise.resolve(); }
+	onOpen(): Promise<void> { this.closed = false; this.owner.views.add(this); this.render(); return Promise.resolve(); }
+	onClose(): Promise<void> { this.closed = true; this.generation++; this.owner.views.delete(this); this.contentEl.empty(); return Promise.resolve(); }
 	async reload(): Promise<void> {
 		const generation = ++this.generation;
 		this.spec = null; this.error = '';
@@ -58,7 +59,7 @@ export class ReferenceView extends ItemView {
 		select.addEventListener('change', () => { this.tag = select.value; this.render(); });
 		if (isPro()) {
 			const name = controls.createEl('input', { attr: { placeholder: 'Filter name', 'aria-label': 'Filter name' } });
-			button(controls, 'Save filter (Pro)', () => { void this.owner.saveFilter(name.value, this.tag).then(() => this.render()); });
+			button(controls, 'Save filter (Pro)', () => { void this.owner.saveFilter(name.value, this.tag).then(() => { if (!this.closed) this.render(); }); });
 			for (const filter of this.owner.settings.filters) button(controls, filter.name, () => { this.tag = filter.tag; this.render(); }, 'lar-saved-filter');
 		}
 		const body = el.createDiv({ cls: 'lar-body' });
@@ -89,7 +90,7 @@ export class ReferenceView extends ItemView {
 		const actions = el.createDiv({ cls: 'lar-controls' });
 		button(actions, 'Write endpoint note (Pro)', () => void this.owner.exportEndpoint(e, this.path));
 		const saved = this.owner.settings.bookmarks.some((b) => b.source === this.path && b.endpoint === e.id);
-		button(actions, saved ? 'Remove bookmark (Pro)' : 'Bookmark endpoint (Pro)', () => { void this.owner.bookmark(this.path, e.id).then(() => this.render()); });
+		button(actions, saved ? 'Remove bookmark (Pro)' : 'Bookmark endpoint (Pro)', () => { void this.owner.bookmark(this.path, e.id).then(() => { if (!this.closed) this.render(); }); });
 		for (const warning of e.warnings) el.createEl('p', { text: warning, cls: 'lar-error' });
 		el.createEl('h3', { text: 'Parameters' });
 		if (!e.parameters.length) el.createEl('p', { text: 'No parameters declared.' });

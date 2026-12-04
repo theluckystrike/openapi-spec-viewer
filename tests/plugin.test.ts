@@ -93,4 +93,27 @@ describe('read-only view', () => {
 		for (let i = 0; i < 50; i++) root[String(i)] = { $ref: `#/${i + 1}` };
 		expect(resolve(root, { $ref: '#/0' }).error).toContain('depth limit');
 	});
+	it('resolves percent-encoded slashes, skips null operations, normalizes CRLF and duplicate tags, and handles empty type arrays', () => {
+		const root = { 'a/b': { type: 'object', properties: { id: { type: [] } } } };
+		const ref = resolve(root, { $ref: '#/a%2Fb' });
+		expect(ref.error).toBe('');
+		expect(schemaDetails(root, { $ref: '#/a%2Fb' }).properties[0]!.type).toBe('unspecified');
+
+		const crlfSpec = 'openapi: "3.1.0"\r\npaths:\r\n  /items:\r\n    get:\r\n      tags:\r\n        - "  Pets  "\r\n        - "Pets"\r\n        - "   "\r\n      description: "Line one\\r\\nLine two"\r\n    post: null\r\n';
+		const parsed = parseSpec(crlfSpec, 'yaml');
+		expect(parsed.endpoints).toHaveLength(1);
+		expect(parsed.endpoints[0]!.id).toBe('GET /items');
+		expect(parsed.endpoints[0]!.tags).toEqual(['Pets']);
+	});
+	it('clears pro state and tracked views on unload', () => {
+		const p = plugin();
+		pro(true);
+		const v = view(p);
+		void v.onOpen();
+		expect(p.views.size).toBe(1);
+		p.onunload();
+		expect(isPro()).toBe(false);
+		expect(p.pro).toBeNull();
+		expect(p.views.size).toBe(0);
+	});
 });

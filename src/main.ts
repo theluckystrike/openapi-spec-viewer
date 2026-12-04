@@ -12,10 +12,13 @@ export default class LocalApiPlugin extends Plugin {
 	settings: Saved = { bookmarks: [], filters: [] };
 	pro: SponsorsManager | null = null;
 	readonly views = new Set<ReferenceView>();
+	private unloaded = false;
 	async onload(): Promise<void> {
+		this.unloaded = false;
 		// First: "What's new" reads its state before the settings load (packages/hello). It does not wait.
 		setupHello(this, WHATS_NEW);
 		this.settings = normalizeSaved(await this.loadData() as unknown);
+		if (this.unloaded) return;
 		const pro = createGitHubSponsors(this.app, this.manifest.id, SPONSORS, this);
 		this.pro = pro;
 		pro.init();
@@ -26,11 +29,17 @@ export default class LocalApiPlugin extends Plugin {
 		this.registerView(VIEW_TYPE, (leaf) => new ReferenceView(leaf, this));
 		this.addCommand({ id: 'open-reference', name: 'Open local API file', callback: () => new FilePicker(this).open() });
 		this.app.workspace.onLayoutReady(() => {
+			if (this.unloaded || this.pro !== pro) return;
 			void pro.refresh();
 			this.registerInterval(window.setInterval(() => void pro.refresh(), 6 * 60 * 60 * 1000));
 		});
 	}
-	onunload(): void { resetPro(); }
+	onunload(): void {
+		this.unloaded = true;
+		this.pro = null;
+		this.views.clear();
+		resetPro();
+	}
 	async openFile(path: string): Promise<void> {
 		try { await this.app.workspace.getLeaf('tab').setViewState({ type: VIEW_TYPE, active: true, state: { path } }); }
 		catch { new Notice('Could not open the reference view.'); }
@@ -46,9 +55,11 @@ export default class LocalApiPlugin extends Plugin {
 	}
 	async saveFilter(name: string, tag: string): Promise<boolean> {
 		if (!isPro()) { proNotice('Named tag filters need Pro.'); return false; }
-		if (!name.trim() || !tag) { new Notice('Enter a name and select a tag.'); return false; }
-		const filters = this.settings.filters.filter((f) => f.name !== name.trim());
-		filters.push({ name: name.trim(), tag });
+		const trimmedName = name.trim();
+		const trimmedTag = tag.trim();
+		if (!trimmedName || !trimmedTag) { new Notice('Enter a name and select a tag.'); return false; }
+		const filters = this.settings.filters.filter((f) => f.name !== trimmedName);
+		filters.push({ name: trimmedName, tag: trimmedTag });
 		try { await this.saveData({ ...this.settings, filters }); this.settings.filters = filters; return true; }
 		catch { new Notice('Could not save the filter.'); return false; }
 	}
