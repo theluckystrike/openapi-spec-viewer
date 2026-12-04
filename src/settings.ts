@@ -22,7 +22,23 @@ export class ReferenceSettings extends PluginSettingTab {
 
 	productSettingDefinitions(): SettingDefinitionItem[] {
 		return [
-			{ name: 'Pro catalog value', visible: () => !this.owner.pro || proNoticeKind(this.owner.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'openapi-spec-viewer', surface: 'settings', detail: PRO_UI.proSummary }); } },
+			{
+				name: 'Pro catalog value',
+				visible: () => !this.owner.pro || proNoticeKind(this.owner.pro) === 'pitch',
+				render: (setting: Setting) => {
+					setting.settingEl.empty();
+					renderProValueCard(setting.settingEl, {
+						pluginId: 'openapi-spec-viewer',
+						surface: 'settings',
+						detail: PRO_UI.proSummary,
+						proFeatures: [
+							'Export any endpoint into a formatted Markdown note in your vault root',
+							'Bookmark endpoints per OpenAPI file to jump straight back to their details',
+							'Save named tag filters in plugin data and reuse them across specs',
+						],
+					});
+				},
+			},
 			...(this.owner.pro ? sponsorsSettingItems(this.owner.pro, PRO_UI) : []),
 		];
 	}
